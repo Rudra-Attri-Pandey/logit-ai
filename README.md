@@ -1,6 +1,6 @@
 # LogIt AI — Chat to Log Your Life
 
-> **[Open the live app ->](https://logit-ai-rho.vercel.app)**
+> **[Open the live app →](https://logit-ai-rho.vercel.app)**
 >
 > Free to use, no signup. This repo is the source; the deployment runs on Vercel's free tier.
 
