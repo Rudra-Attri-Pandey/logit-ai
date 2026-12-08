@@ -1,32 +1,5 @@
-# Contributing to 
+# Contributing to logit-ai
 
-Thanks for contributing! Here's how to get started.
+Fork and clone the repository, create a feature branch, run `npm install` and `npm start`. Follow the README for prerequisites and configuration. Use synthetic data only.
 
-## How to Contribute
-
-1. Fork the repo
-2. Create a feature branch: git checkout -b feature/your-feature-name
-3. Make your changes
-4. Test locally: 
-pm install && npm run dev
-5. Commit: git commit -m "feat: your change"
-6. Push: git push origin feature/your-feature-name
-7. Open a Pull Request
-
-## Code Style
-
-- Use 2-space indentation
-- Prefer named exports over default exports
-- Add JSDoc comments for public functions
-- Keep functions small and focused
-
-## Testing
-
-Run the test suite before submitting:
-`ash
-npm test
-`
-
-## License
-
-MIT License 2026 — VoidReformer
+No npm test script is configured. Manually verify affected workflows and document results. Keep changes focused, follow existing conventions, and open a PR against main with test evidence. Never commit secrets or personal data. Existing licensing declarations remain unchanged.
