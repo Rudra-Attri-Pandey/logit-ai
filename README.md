@@ -1,6 +1,6 @@
 # LogIt AI — Chat to Log Your Life
 
-**Simplify wellness tracking by turning natural-language conversations into structured habit, sleep, and workout logs.**
+**Natural-language habit, sleep, and mood tracking with structured wellness logs and personal analytics.**
 
 > **[Open the live app →](https://logit-ai-rho.vercel.app)**
 >
