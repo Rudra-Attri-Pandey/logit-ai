@@ -1,5 +1,7 @@
 # LogIt AI — Chat to Log Your Life
 
+[![CI](https://github.com/Rudra-Attri-Pandey/logit-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rudra-Attri-Pandey/logit-ai/actions/workflows/ci.yml)
+
 **Natural-language habit, sleep, and mood tracking with structured wellness logs and personal analytics.**
 
 > **[Open the live app →](https://logit-ai-rho.vercel.app)**
