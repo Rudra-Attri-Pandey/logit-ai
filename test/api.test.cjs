@@ -10,6 +10,9 @@ test('health and invalid API request', async () => {
     const base = 'http://127.0.0.1:' + server.address().port;
     const health = await fetch(base + '/api/health');
     assert.equal(health.status, 200);
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('x-powered-by'), null);
+
     const info = await health.json();
     assert.equal(info.ok, true);
     assert.equal(info.ai, false);
