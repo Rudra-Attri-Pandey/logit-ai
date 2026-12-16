@@ -6,7 +6,7 @@
 
 > **[Open the live app →](https://logit-ai-rho.vercel.app)**
 >
-> Free to use, no signup. This repo is the source; the deployment runs on Vercel's free tier.
+> Free to use. This repository contains the source for the private pilot.
 
 Chat-style habit / sleep / mood logger with a real Express backend.
 
@@ -81,3 +81,16 @@ browser (chat + chart) --fetch--> Express (server.js)
                                        |                  -> data/log.jsonl (dev fallback, ephemeral on Vercel)
 localStorage = offline cache only
 ```
+
+## Private pilot access
+
+Hosted deployments require HTTP Basic authentication on data routes. The
+health endpoint stays available for monitoring and omits record counts when
+private access is active. Set `APP_ACCESS_PASSWORD` to a randomly generated
+password of at least 24 characters in the server environment and redeploy.
+Use `operator` as the username and serve the app over HTTPS. If the password
+is missing or too short, hosted data routes return HTTP 503.
+
+The password grants access to the shared pilot dataset. Give it only to
+trusted operators. A public launch needs an isolated demo using synthetic
+records, or accounts with per-user authorization.
