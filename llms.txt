@@ -23,3 +23,8 @@ http://localhost:3013. Verify with `node --test test/api.test.cjs`; there is no
 - [CLAUDE.md](https://raw.githubusercontent.com/Rudra-Attri-Pandey/logit-ai/main/CLAUDE.md): Claude Code entry point
 - [GEMINI.md](https://raw.githubusercontent.com/Rudra-Attri-Pandey/logit-ai/main/GEMINI.md): Gemini CLI and Antigravity entry point
 - [License](https://raw.githubusercontent.com/Rudra-Attri-Pandey/logit-ai/main/LICENSE): ISC
+
+## Launch notes
+
+- Launch remediation (18 Dec 2026): same-origin browser CORS is accepted on any deployment host; `CORS_ORIGINS` is only a cross-origin allowlist and disallowed state-changing requests get HTTP 403 (not 500). `parseWorkout` and the offline parser share `workout-parse.js`; invalid/ambiguous durations no longer crash or become workouts. Hosted deployments require `APP_ACCESS_PASSWORD` (24+ random chars, Basic user `operator`) on data routes. Production verification is pending redeploy and env setup.
+- Live app and genuine screenshot: see the README "Launch readiness check (18 Dec 2026)" section.

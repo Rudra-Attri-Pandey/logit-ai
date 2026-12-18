@@ -77,3 +77,9 @@ writes to `data/log.jsonl` unless Supabase is configured (board task LI-005).
 - `git status` shows no `.env`, `data/`, logs or `node_modules`
 - The board row is updated in `ROOM.md` and an entry is appended to
   `docs/JOURNAL.md`
+
+## Launch remediation (18 Dec 2026)
+
+- Launch remediation (18 Dec 2026): same-origin browser CORS is accepted on any deployment host; `CORS_ORIGINS` is only a cross-origin allowlist and disallowed state-changing requests get HTTP 403 (not 500). `parseWorkout` and the offline parser share `workout-parse.js`; invalid/ambiguous durations no longer crash or become workouts. Hosted deployments require `APP_ACCESS_PASSWORD` (24+ random chars, Basic user `operator`) on data routes. Production verification is pending redeploy and env setup.
+- Run `node --test test/api.test.cjs` before committing API changes; tests set `CORS_ORIGINS` explicitly for the CORS regression test.
+- `parseWorkout` lives in `workout-parse.js` and is shared by `server.js` and the browser offline parser in `app.js`; keep both paths using it.

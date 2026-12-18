@@ -94,3 +94,20 @@ is missing or too short, hosted data routes return HTTP 503.
 The password grants access to the shared pilot dataset. Give it only to
 trusted operators. A public launch needs an isolated demo using synthetic
 records, or accounts with per-user authorization.
+
+---
+
+## Launch readiness check (18 Dec 2026)
+
+- **Live app:** https://logit-ai-rho.vercel.app
+- **Source:** https://github.com/Rudra-Attri-Pandey/logit-ai
+- **Screenshots:** ![Dashboard](docs/screenshots/dashboard.png)
+
+  _Genuine capture of this app running against synthetic data during the launch audit on 18 Dec 2026; not a mockup. Promotional graphics are stored separately and labeled as promotional._
+- **Tests:** `npm install` then `node --test test/api.test.cjs`. The same command runs in CI on every push.
+- **Deployment status:** the CORS/auth remediation in this branch is **not yet deployed to production**. Local and CI results are local evidence only; hosted verification is pending a redeploy.
+
+- **Verified locally:** regex `POST /api/parse`, stats, CSV export and JSONL development persistence work with synthetic entries. `GET /api/export.csv` is a real CSV download.
+- **Fixed in this change:** `parseWorkout` no longer throws on a duration without a captured unit; durations are validated (0 < value ≤ 1440) and ambiguous durations such as `slept 90 minutes` are not stored as workouts. The browser offline fallback now shares `workout-parse.js` with the server and reports the detected activity `kind`.
+- **Hosted pilot access:** data routes require Basic auth configured with `APP_ACCESS_PASSWORD` (random, 24+ chars, username `operator`). Without it hosted data routes return `503`; the public health endpoint omits record counts while private access is active.
+- **Known limitations:** the JSONL fallback store is ephemeral on Vercel — set `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` for durable storage; there are no per-user accounts. Hosted verification is pending redeploy and environment configuration.

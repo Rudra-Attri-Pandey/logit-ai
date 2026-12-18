@@ -20,6 +20,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { sbInsert, sbList, sbDelete, sbCount, sbConfigured } = require('./supabase');
+const parseWorkout = require('./workout-parse');
 
 const APP_DIR = __dirname;
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
@@ -58,13 +59,37 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false,
 }));
-app.use(cors({
-  origin: (origin, cb) => {
-    if (!origin) return cb(null, true); // same-origin / curl / non-browser
-    if (CORS_ORIGINS.includes(origin)) return cb(null, true);
-    return cb(new Error('CORS origin not allowed'));
-  },
+// CORS: allow no-Origin requests (curl / server-to-server), same-origin browser
+// requests (Origin host === request Host, incl. Vercel preview URLs), and
+// explicitly allowlisted CORS_ORIGINS. Any other origin gets no CORS headers and
+// its state-changing request is rejected with 403 instead of an HTTP 500.
+function firstHost(v) {
+  return String(Array.isArray(v) ? v[0] : (v || '')).split(',')[0].trim().toLowerCase();
+}
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    const o = new URL(origin);
+    if (o.protocol !== 'http:' && o.protocol !== 'https:') return false;
+    const host = firstHost(req.headers['x-forwarded-host']) || firstHost(req.headers.host);
+    return Boolean(host) && o.host.toLowerCase() === host;
+  } catch { return false; }
+}
+function isAllowedOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  return isSameOrigin(req) || CORS_ORIGINS.includes(origin);
+}
+app.use(cors((req, cb) => {
+  cb(null, { origin: isAllowedOrigin(req) ? (req.headers.origin || false) : false });
 }));
+// Defense-in-depth: never process a state-changing request from a disallowed origin.
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  if (isAllowedOrigin(req)) return next();
+  return res.status(403).json({ error: 'Cross-origin request rejected.' });
+});
 app.use(express.json({ limit: '10kb' }));
 app.use('/api/', rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: 'draft-7' }));
 
@@ -131,39 +156,6 @@ function parseMood(text) {
   const v = parseFloat(m[1]);
   if (!Number.isFinite(v) || v < 1 || v > 10) return null;
   return v;
-}
-
-function parseWorkout(text) {
-  // Distance FIRST so "ran 5k" -> 5 km and can never fall through to a minutes parse.
-  const dist = text.match(/(?:ran|run|running|jog(?:ged|ging)?|walk(?:ed|ing)?|cycl(?:ed|ing)|bik(?:ed|ing)|swam|swim(?:ming)?)\s*(\d+(?:\.\d+)?)\s*(k|km|kilometers?|kilometres?|miles?|mi\b|m\b|meters?|metres?)\b/i)
-    || text.match(/(\d+(?:\.\d+)?)\s*(km|kilometers?|kilometres?)\b/i);
-  let distanceKm = null;
-  if (dist) {
-    const v = parseFloat(dist[1]);
-    const u = dist[2].toLowerCase();
-    if (Number.isFinite(v) && v > 0) {
-      if (u === 'k' || u.startsWith('km') || u.startsWith('kilom')) distanceKm = v;
-      else if (u.startsWith('mi')) distanceKm = Math.round(v * 1.60934 * 100) / 100;
-      else distanceKm = Math.round((v / 1000) * 100) / 100; // m / meters
-    }
-  }
-  const kindM = text.match(/(running|jogging|run|ran|walk(?:ed|ing)?|cycl(?:ed|ing)|bik(?:ed|ing)|swim(?:ming)?|swam|gym|yoga|workout|hiit|cardio|lift(?:ed|ing)|training|trained|exercise)/i);
-  const kind = kindM ? kindM[1].toLowerCase().replace(/^(ran|run)$/, 'run') : (distanceKm != null ? 'run' : null);
-
-  // Duration (minutes). Unit is REQUIRED so a bare "5k" can never become "5m".
-  let minutes = null;
-  const dur = text.match(/(?:workout|gym|training|trained|exercise(?:d)?|yoga|hiit|cardio)\D{0,25}?(\d+(?:\.\d+)?)\s*(hours?|hrs?|h\b|minutes?|mins?|min\b)\b/i)
-    || text.match(/(\d+(?:\.\d+)?)\s*(hours?|hrs?)\s*(?:of\s*)?(?:workout|gym|training|exercise|yoga)/i)
-    || text.match(/(\d+(?:\.\d+)?)\s*min(?:s|utes?)?\b/i);
-  if (dur) {
-    const v = parseFloat(dur[1]);
-    const u = dur[2].toLowerCase();
-    if (Number.isFinite(v) && v > 0 && v <= 1440) {
-      minutes = (u.startsWith('h')) ? Math.round(v * 60) : v;
-    }
-  }
-  if (distanceKm == null && minutes == null) return null;
-  return { minutes, distance_km: distanceKm, kind };
 }
 
 function parseWater(text) {

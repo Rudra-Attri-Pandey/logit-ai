@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+process.env.CORS_ORIGINS = 'https://allowed.example';
 for (const key of ['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','OMNIROUTE_API_KEY','GEMINI_API_KEY','SLACK_WEBHOOK_URL']) delete process.env[key];
 test('health and invalid API request', async () => {
   const app = require('../server');
@@ -69,4 +70,100 @@ test('hosted data routes require private pilot access', async () => {
       else process.env[key] = value;
     }
   }
+});
+
+test('CORS rejects disallowed origins without permissive headers and allows same-origin / allowlisted', async () => {
+  const app = require('../server');
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const post = (origin, body) => fetch(base + '/api/parse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Origin: origin },
+      body: JSON.stringify(body),
+    });
+
+    // Disallowed cross-origin write: rejected, no CORS headers, never a 500.
+    const evil = await post('https://evil.example', {});
+    assert.equal(evil.status, 403);
+    assert.equal(evil.headers.get('access-control-allow-origin'), null);
+    assert.equal(evil.headers.get('access-control-allow-credentials'), null);
+
+    // Disallowed preflight: no permissive CORS headers.
+    const pre = await fetch(base + '/api/parse', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+    });
+    assert.equal(pre.headers.get('access-control-allow-origin'), null);
+    assert.equal(pre.headers.get('access-control-allow-methods'), null);
+
+    // Same-origin browser write (the production failure): reaches validation, not the CORS error.
+    const same = await post(base, {});
+    assert.equal(same.headers.get('access-control-allow-origin'), base);
+    assert.equal(same.status, 400);
+
+    // Explicitly allowlisted origin is allowed and echoed.
+    const allowed = await post('https://allowed.example', {});
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://allowed.example');
+    assert.equal(allowed.status, 400);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('parseWorkout durations: valid, invalid and ambiguous input', () => {
+  const parseWorkout = require('../workout-parse');
+  // Same function app.js uses for the offline fallback.
+  // Valid durations attached to a workout keyword or an already-detected activity.
+  assert.deepEqual(parseWorkout('ran 5k in 30 minutes'), { minutes: 30, distance_km: 5, kind: 'run' });
+  assert.deepEqual(parseWorkout('gym 45 min'), { minutes: 45, distance_km: null, kind: 'gym' });
+  assert.deepEqual(parseWorkout('1 hour of yoga'), { minutes: 60, distance_km: null, kind: 'yoga' });
+  assert.deepEqual(parseWorkout('workout 2 hours'), { minutes: 120, distance_km: null, kind: 'workout' });
+  // Ambiguous durations (no workout context) must not become a workout.
+  assert.equal(parseWorkout('slept 7 hours'), null);
+  assert.equal(parseWorkout('slept 90 minutes'), null);
+  assert.equal(parseWorkout('30 minutes'), null);
+  assert.equal(parseWorkout('meditated 20 minutes'), null);
+  // Invalid durations are ignored without throwing.
+  assert.equal(parseWorkout('gym 45'), null);
+  assert.equal(parseWorkout('gym 0 min'), null);
+  assert.deepEqual(parseWorkout('ran 5k in 9999 minutes'), { minutes: null, distance_km: 5, kind: 'run' });
+  assert.deepEqual(parseWorkout('ran 5k in 0 minutes'), { minutes: null, distance_km: 5, kind: 'run' });
+  assert.equal(parseWorkout(''), null);
+});
+
+test('POST /api/parse handles bare minutes and ambiguous durations without 500', async () => {
+  const app = require('../server');
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const post = (text) => fetch(base + '/api/parse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+
+    const valid = await post('ran 5k in 30 minutes');
+    assert.equal(valid.status, 200);
+    assert.deepEqual((await valid.json()).entry.workout, { minutes: 30, distance_km: 5, kind: 'run' });
+
+    const keyword = await post('gym 45 min');
+    assert.equal(keyword.status, 200);
+    assert.deepEqual((await keyword.json()).entry.workout, { minutes: 45, distance_km: null, kind: 'gym' });
+
+    // Previously this threw (dur[2] undefined) and returned HTTP 500.
+    const ambiguous = await post('slept 90 minutes');
+    assert.equal(ambiguous.status, 422);
+    assert.equal((await ambiguous.json()).entry.workout, null);
+
+    const sleepOnly = await post('slept 7 hours');
+    assert.equal(sleepOnly.status, 200);
+    const sleepBody = await sleepOnly.json();
+    assert.equal(sleepBody.entry.sleep_hours, 7);
+    assert.equal(sleepBody.entry.workout, null);
+
+    assert.equal((await post('gym 45')).status, 422);
+    assert.equal((await post('gym 0 min')).status, 422);
+    assert.equal((await post('30 minutes')).status, 422);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
