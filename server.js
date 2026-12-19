@@ -26,7 +26,7 @@ const APP_DIR = __dirname;
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const AI_MODE = Boolean(GEMINI_KEY);
 
-const CORS_ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:3013')
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || '')
   .split(',').map((s) => s.trim()).filter(Boolean);
 
 const DATA_DIR = path.join(APP_DIR, 'data');
@@ -59,51 +59,27 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false,
 }));
-// CORS same-origin policy with a trusted proxy boundary.
-// Allowed: no Origin (curl / server-to-server), same-origin browser requests
-// (complete origin match: scheme + hostname + port), and explicitly
-// allowlisted CORS_ORIGINS. Anything else gets no CORS headers and its
-// state-changing request is rejected with 403 instead of an HTTP 500.
-// X-Forwarded-* headers are honored only via the trusted proxy boundary
-// (app.set('trust proxy', 1) and a non-loopback remote address); a direct
-// client cannot forge same-origin status with spoofed headers.
-function firstHost(v) {
-  return String(Array.isArray(v) ? v[0] : (v || '')).split(',')[0].trim().toLowerCase();
-}
-// Trusted proxy boundary: honor X-Forwarded-* headers only when the
-// connection arrives via a front-end proxy. A direct (loopback) client
-// cannot forge same-origin status via spoofed X-Forwarded-Host headers.
-function isBehindTrustedProxy(req) {
-  if (!app.get('trust proxy')) return false;
-  const remote = req.socket.remoteAddress || req.ip || '';
-  return !!(remote && !/^127\.\d/.test(remote) && remote !== '::1' && remote !== 'localhost');
-}
+// Same-origin checks use deployment configuration, never request-supplied
+// Host or X-Forwarded-* headers. Local development uses the actual loopback
+// socket's port; other custom origins require the explicit CORS_ORIGINS list.
 function isSameOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return false;
-  try {
-    const o = new URL(origin);
-    if (o.protocol !== 'http:' && o.protocol !== 'https:') return false;
-
-    let hostname, protocol, port;
-    if (isBehindTrustedProxy(req)) {
-      hostname = firstHost(req.header('x-forwarded-host')) || req.hostname;
-      protocol = (req.header('x-forwarded-proto') || '').split(',')[0].trim() || req.protocol;
-      port = (req.header('x-forwarded-port') || '').split(',')[0].trim() || req.port;
-    } else {
-      hostname = req.socket.localAddress || req.hostname;
-      protocol = req.protocol;
-      port = req.socket.localPort;
+  const hosted = Boolean(process.env.VERCEL || process.env.VERCEL_ENV) ||
+    process.env.NODE_ENV === 'production';
+  if (hosted) {
+    const domains = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL];
+    if (process.env.VERCEL_ENV !== 'preview') {
+      domains.push(process.env.VERCEL_PROJECT_PRODUCTION_URL, 'logit-ai-rho.vercel.app');
     }
-
-    const originHost = o.hostname.toLowerCase();
-    const originPort = o.port || (o.protocol === 'https:' ? '443' : '80');
-    const reqPort = String(port || (protocol === 'https' ? '443' : '80'));
-
-    return o.protocol === protocol + ':' &&
-           originHost === String(hostname).toLowerCase() &&
-           originPort === reqPort;
-  } catch { return false; }
+    return domains.some(domain => domain && origin === 'https://' + domain);
+  }
+  const local = req.socket.localAddress;
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(local)) return false;
+  const protocol = req.socket.encrypted ? 'https' : 'http';
+  const port = req.socket.localPort;
+  return ['localhost', '127.0.0.1', '[::1]'].some(host =>
+    origin === new URL(protocol + '://' + host + ':' + port).origin);
 }
 function isAllowedOrigin(req) {
   const origin = req.headers.origin;
