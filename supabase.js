@@ -6,6 +6,7 @@
  * PostgREST as source of truth vs the local JSONL file store (dev mode).
  */
 'use strict';
+const accountAuth = require('./google-auth');
 
 const FILTER_OPS = new Set([
   'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'match', 'imatch',
@@ -22,11 +23,12 @@ function restKey() {
 }
 
 function sbConfigured() {
-  return Boolean(restBase() && restKey());
+  return accountAuth.enabled ? accountAuth.configured : Boolean(restBase() && restKey());
 }
 
 function buildUrl(table, params = {}) {
-  const url = new URL(`${restBase()}/rest/v1/${table}`);
+  if (accountAuth.enabled) { if (table !== 'logit_entries') throw new Error('Unexpected account table'); table = 'logit_entries_accounts'; }
+  const url = new URL(`${accountAuth.enabled ? accountAuth.credentials().base : restBase()}/rest/v1/${table}`);
   for (const [k, v] of Object.entries(params)) {
     if (v != null) url.searchParams.set(k, String(v));
   }
@@ -34,10 +36,11 @@ function buildUrl(table, params = {}) {
 }
 
 function buildHeaders(extra = {}) {
-  const key = restKey();
+  const key = accountAuth.enabled ? accountAuth.credentials().key : restKey();
+  const token = accountAuth.enabled ? accountAuth.credentials().token : key;
   return {
     apikey: key,
-    Authorization: `Bearer ${key}`,
+    Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
     ...extra,
   };
