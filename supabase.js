@@ -27,7 +27,7 @@ function sbConfigured() {
 }
 
 function buildUrl(table, params = {}) {
-  if (accountAuth.enabled) { if (table !== 'logit_entries') throw new Error('Unexpected account table'); table = 'logit_entries_accounts'; }
+  if (accountAuth.enabled) { if (table !== 'logit_entries') throw new Error('Unexpected account table'); table = accountAuth.firebaseMode ? 'logit_entries_firebase_accounts' : 'logit_entries_accounts'; }
   const url = new URL(`${accountAuth.enabled ? accountAuth.credentials().base : restBase()}/rest/v1/${table}`);
   for (const [k, v] of Object.entries(params)) {
     if (v != null) url.searchParams.set(k, String(v));

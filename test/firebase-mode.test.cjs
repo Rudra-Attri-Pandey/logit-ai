@@ -1,0 +1,22 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const origin='https://preview.example.test';
+const key='synthetic-publishable-key';
+Object.assign(process.env,{APP_AUTH_MODE:'firebase',APP_AUTH_ORIGIN:origin,SUPABASE_URL:'https://database.example.test',SUPABASE_PUBLISHABLE_KEY:key,SUPABASE_SERVICE_ROLE_KEY:'must-not-be-used',FIREBASE_WEB_API_KEY:'synthetic-public-config-key',FIREBASE_WEB_APP_ID:'1:123:web:abc'});
+const auth=require('../google-auth');
+const sb=require('../supabase');
+const routes=new Map(); let middleware;
+auth.install({get:(p,h)=>routes.set('GET '+p,h),post:(p,h)=>routes.set('POST '+p,h),use:(...args)=>{if(args.length===1)middleware=args[0];}});
+const {publicKey,privateKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
+const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+const now=Math.floor(Date.now()/1000);
+const input=b64({alg:'RS256',kid:'test'})+'.'+b64({iss:'https://securetoken.google.com/void-reformer-auth',aud:'void-reformer-auth',sub:'fake-user',iat:now,auth_time:now,exp:now+3600,email_verified:true,firebase:{sign_in_provider:'google.com'}});
+const token=input+'.'+crypto.sign('RSA-SHA256',Buffer.from(input),privateKey).toString('base64url');
+const calls=[];
+global.fetch=async(url,opts)=>{if(String(url).startsWith('https://www.googleapis.com/'))return new Response(JSON.stringify({test:publicKey.export({type:'spki',format:'pem'})}),{headers:{'cache-control':'max-age=300'}});calls.push({url:String(url),opts});return new Response('[]');};
+function response(){return {code:200,headers:{},set(k,v){this.headers[k]=v;return this;},status(c){this.code=c;return this;},json(v){this.body=v;return this;},sendStatus(c){this.code=c;return this;},cookie(n,v,o){this.saved={n,v,o};return this;},clearCookie(n,o){this.cleared={n,o};return this;},redirect(c,p){this.code=c;this.location=p;return this;}};}
+test('Firebase mode rejects cross-origin and unauthenticated session exchange',async()=>{assert.equal(auth.configured,true);let res=response();await routes.get('POST /auth/firebase/session')({headers:{origin:'https://evil.example'},body:{token}},res);assert.equal(res.code,403);res=response();await routes.get('POST /auth/firebase/session')({headers:{origin},body:{token:'invalid'}},res);assert.equal(res.code,401);});
+test('session exchange sets secure bounded HttpOnly cookie; logout requires exact origin',async()=>{let res=response();await routes.get('POST /auth/firebase/session')({headers:{origin},body:{token}},res);assert.equal(res.code,200);assert.equal(res.saved.n,'__Host-vr-session');assert.equal(res.saved.o.httpOnly,true);assert.equal(res.saved.o.secure,true);assert.equal(res.saved.o.sameSite,'lax');assert.ok(res.saved.o.maxAge<=3600000);res=response();await routes.get('POST /auth/logout')({headers:{origin:'https://evil.example'}},Object.assign(res,{send(){return this;}}));assert.equal(res.code,403);res=response();await routes.get('POST /auth/logout')({headers:{origin}},res);assert.equal(res.cleared.n,'__Host-vr-session');});
+test('private route denies missing token and forwards verified token rather than service role',async()=>{let res=response();await middleware({path:'/api/entries',method:'GET',headers:{}},res,()=>assert.fail('must not reach data'));assert.equal(res.code,401);res=response();await middleware({path:'/api/entries',method:'POST',headers:{origin:'https://evil.example',cookie:'__Host-vr-session='+token}},res,()=>assert.fail('must not reach data'));assert.equal(res.code,403);await middleware({path:'/api/entries',method:'GET',headers:{cookie:'__Host-vr-session='+token}},response(),async()=>{await sb.sbList('logit_entries');});assert.equal(calls.length,1);assert.match(calls[0].url,/\/rest\/v1\/logit_entries_firebase_accounts/);assert.equal(calls[0].opts.headers.apikey,key);assert.equal(calls[0].opts.headers.Authorization,'Bearer '+token);});
