@@ -174,21 +174,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const sleepM = text.match(/(?:slept|sleeping|sleep)\s*(?:for\s*)?(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours?)?/i)
       || text.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*(?:of\s*)?sleep/i);
     const moodM = text.match(/mood\s*:?\s*(?:is\s*)?(\d+(?:\.\d+)?)\s*(?:\/\s*10|\s*out\s*of\s*10)?/i);
-    let workout = null;
-    const distM = text.match(/(?:ran|run|running|jog(?:ged|ging)?|walk(?:ed|ing)?|cycl(?:ed|ing)|swam)\s*(\d+(?:\.\d+)?)\s*(k|km|miles?|mi\b|m\b)/i)
-      || text.match(/(\d+(?:\.\d+)?)\s*km\b/i);
-    if (distM) {
-      const v = parseFloat(distM[1]);
-      const u = distM[2].toLowerCase();
-      const km = (u === 'k' || u.startsWith('km')) ? v : (u.startsWith('mi') ? v * 1.60934 : v / 1000);
-      workout = { minutes: null, distance_km: Math.round(km * 100) / 100, kind: 'run' };
-    } else {
-      const durM = text.match(/(\d+(?:\.\d+)?)\s*(hours?|hrs?|h\b|minutes?|mins?|min\b)/i);
-      if (durM && /(workout|gym|train|exercise|yoga|run|ran|min)/i.test(text)) {
-        const v = parseFloat(durM[1]);
-        workout = { minutes: durM[2].toLowerCase().startsWith('h') ? Math.round(v * 60) : v, distance_km: null, kind: 'workout' };
-      }
-    }
+    // Shared parser (workout-parse.js) so offline and server results match:
+    // a sleep duration such as "slept 7 hours" is never read as workout minutes,
+    // and kind comes from the detected activity instead of a hardcoded value.
+    const workout = parseWorkout(text);
     const waterM = text.match(/(\d+(?:\.\d+)?)\s*(ml|l|oz|glasses?|cups?)\s*(?:of\s*)?water/i)
       || text.match(/drank\s*(\d+(?:\.\d+)?)\s*(ml|l|oz|glasses?|cups?)?/i);
     let waterMl = null;
