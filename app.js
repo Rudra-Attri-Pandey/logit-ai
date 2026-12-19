@@ -1,4 +1,15 @@
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  let session;
+  try { const response = await fetch('/auth/session', { cache: 'no-store' }); if (!response.ok) throw new Error(); session = await response.json(); }
+  catch { document.body.textContent = 'Connection unavailable. Reload to retry securely.'; return; }
+  const accountMode = session.mode === 'google';
+  if (accountMode && !session.signedIn) { location.replace('/auth/login'); return; }
+  if (accountMode) {
+    const logout = document.createElement('form');
+    logout.method = 'POST'; logout.action = '/auth/logout';
+    const button = document.createElement('button'); button.type = 'submit'; button.textContent = 'Sign out';
+    logout.appendChild(button); document.body.prepend(logout);
+  }
   const chatBox = document.getElementById('chat-box');
   const logInput = document.getElementById('log-input');
   const sendBtn = document.getElementById('send-btn');
@@ -48,13 +59,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let logs = [];
   try {
-    logs = JSON.parse(localStorage.getItem('logit_logs')) || [];
+    logs = accountMode ? [] : JSON.parse(localStorage.getItem('logit_logs')) || [];
     if (!Array.isArray(logs)) logs = [];
   } catch (e) {
     logs = [];
   }
   const saveLocal = () => {
-    try { localStorage.setItem('logit_logs', JSON.stringify(logs)); } catch (e) { /* storage full/blocked */ }
+    try { if (!accountMode) localStorage.setItem('logit_logs', JSON.stringify(logs)); } catch (e) { /* storage full/blocked */ }
   };
 
   const setStatus = (mode) => {
@@ -257,6 +268,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       throw new Error('server unreachable');
     } catch (e) {
+      if (accountMode) { addMessage('system', 'Log not saved. Reconnect or sign in and retry.'); logInput.value = text; return; }
       const parsed = offlineParse(text);
       if (parsed) {
         logs.push(parsed);
@@ -283,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       return;
-    } catch (e) { /* fall through to local CSV */ }
+    } catch (e) { if (accountMode) { addMessage('system', 'Export unavailable. Reconnect or sign in again.'); return; } /* fall through to local CSV */ }
     const header = 'date,sleep_hours,mood,workout,water_ml,diet,tags,raw';
     const q = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v ?? '').replace(/"/g, '""')}"` : String(v ?? ''));
     const rows = logs.map((l) => [
@@ -357,7 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   clearLogsBtn.addEventListener('click', async () => {
     if (!confirm('Reset the metrics database (server + local cache)?')) return;
-    try { await fetch(`${API}/api/logs`, { method: 'DELETE' }); } catch (e) { /* offline: clear local only */ }
+    try { const r = await fetch(`${API}/api/logs`, { method: 'DELETE' }); if (accountMode && !r.ok) throw new Error(); } catch (e) { if (accountMode) { addMessage('system', 'Delete was not confirmed. Reconnect and retry.'); return; } }
     logs = [];
     if (streakDays) streakDays.textContent = '0';
     updateUI();
