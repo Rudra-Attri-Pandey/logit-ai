@@ -5,10 +5,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   const accountMode = session.mode === 'google';
   if (accountMode && !session.signedIn) { location.replace('/auth/login'); return; }
   if (accountMode) {
-    const logout = document.createElement('form');
-    logout.method = 'POST'; logout.action = '/auth/logout';
-    const button = document.createElement('button'); button.type = 'submit'; button.textContent = 'Sign out';
-    logout.appendChild(button); document.body.prepend(logout);
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Sign out';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) throw new Error('Logout failed');
+        location.replace('/auth/login');
+      } catch { button.disabled = false; button.textContent = 'Sign out — retry'; }
+    });
+    document.body.prepend(button);
   }
   const chatBox = document.getElementById('chat-box');
   const logInput = document.getElementById('log-input');
