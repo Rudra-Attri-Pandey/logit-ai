@@ -59,12 +59,24 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false,
 }));
-// CORS: allow no-Origin requests (curl / server-to-server), same-origin browser
-// requests (Origin host === request Host, incl. Vercel preview URLs), and
-// explicitly allowlisted CORS_ORIGINS. Any other origin gets no CORS headers and
-// its state-changing request is rejected with 403 instead of an HTTP 500.
+// CORS same-origin policy with a trusted proxy boundary.
+// Allowed: no Origin (curl / server-to-server), same-origin browser requests
+// (complete origin match: scheme + hostname + port), and explicitly
+// allowlisted CORS_ORIGINS. Anything else gets no CORS headers and its
+// state-changing request is rejected with 403 instead of an HTTP 500.
+// X-Forwarded-* headers are honored only via the trusted proxy boundary
+// (app.set('trust proxy', 1) and a non-loopback remote address); a direct
+// client cannot forge same-origin status with spoofed headers.
 function firstHost(v) {
   return String(Array.isArray(v) ? v[0] : (v || '')).split(',')[0].trim().toLowerCase();
+}
+// Trusted proxy boundary: honor X-Forwarded-* headers only when the
+// connection arrives via a front-end proxy. A direct (loopback) client
+// cannot forge same-origin status via spoofed X-Forwarded-Host headers.
+function isBehindTrustedProxy(req) {
+  if (!app.get('trust proxy')) return false;
+  const remote = req.socket.remoteAddress || req.ip || '';
+  return !!(remote && !/^127\.\d/.test(remote) && remote !== '::1' && remote !== 'localhost');
 }
 function isSameOrigin(req) {
   const origin = req.headers.origin;
@@ -72,8 +84,25 @@ function isSameOrigin(req) {
   try {
     const o = new URL(origin);
     if (o.protocol !== 'http:' && o.protocol !== 'https:') return false;
-    const host = firstHost(req.headers['x-forwarded-host']) || firstHost(req.headers.host);
-    return Boolean(host) && o.host.toLowerCase() === host;
+
+    let hostname, protocol, port;
+    if (isBehindTrustedProxy(req)) {
+      hostname = firstHost(req.header('x-forwarded-host')) || req.hostname;
+      protocol = (req.header('x-forwarded-proto') || '').split(',')[0].trim() || req.protocol;
+      port = (req.header('x-forwarded-port') || '').split(',')[0].trim() || req.port;
+    } else {
+      hostname = req.socket.localAddress || req.hostname;
+      protocol = req.protocol;
+      port = req.socket.localPort;
+    }
+
+    const originHost = o.hostname.toLowerCase();
+    const originPort = o.port || (o.protocol === 'https:' ? '443' : '80');
+    const reqPort = String(port || (protocol === 'https' ? '443' : '80'));
+
+    return o.protocol === protocol + ':' &&
+           originHost === String(hostname).toLowerCase() &&
+           originPort === reqPort;
   } catch { return false; }
 }
 function isAllowedOrigin(req) {
