@@ -124,7 +124,7 @@ test('CORS ignores untrusted forwarded headers and mismatched origin schemes', a
 
     // Spoofed X-Forwarded-Host must not grant same-origin status to a
     // different origin (a direct connection is not a trusted proxy).
-    const spoofed = await post('https://evil.example', { 'x-forwarded-host': base.replace(/^https?:\/\//, '') });
+    const spoofed = await post('https://evil.example', { 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https', 'x-forwarded-port': '443' });
     assert.equal(spoofed.status, 403);
     assert.equal(spoofed.headers.get('access-control-allow-origin'), null);
 
@@ -132,6 +132,30 @@ test('CORS ignores untrusted forwarded headers and mismatched origin schemes', a
     const schemeMismatch = await post(base.replace(/^http:/, 'https:'));
     assert.equal(schemeMismatch.status, 403);
     assert.equal(schemeMismatch.headers.get('access-control-allow-origin'), null);
+
+    // Hosted-origin policy uses explicit deployment configuration, not headers.
+    const old = Object.fromEntries(['VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL'].map(key => [key, process.env[key]]));
+    try {
+      process.env.VERCEL = '1';
+      process.env.VERCEL_ENV = 'preview';
+      process.env.VERCEL_URL = 'launch-test.vercel.app';
+      delete process.env.VERCEL_BRANCH_URL;
+      const deployed = await post('https://launch-test.vercel.app');
+      assert.equal(deployed.headers.get('access-control-allow-origin'), 'https://launch-test.vercel.app');
+      const forged = await post('https://evil.example', { 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https', 'x-forwarded-port': '443' });
+      assert.equal(forged.status, 403);
+      assert.equal(forged.headers.get('access-control-allow-origin'), null);
+      const wrongScheme = await post('http://launch-test.vercel.app');
+      assert.equal(wrongScheme.status, 403);
+      const wrongPort = await post('https://launch-test.vercel.app:444');
+      assert.equal(wrongPort.status, 403);
+      const localOnHosted = await post(base);
+      assert.equal(localOnHosted.status, 403);
+    } finally {
+      for (const [key, value] of Object.entries(old)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
 
     // Same scheme, host and port remains allowed.
     const same = await post(base);
